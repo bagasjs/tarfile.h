@@ -17,7 +17,9 @@ int main(int argc, char *argv[])
     cmd_append(&cmd, "tarfile.c", "reader.c");
     cmd_run(&cmd);
 
-    cmd_append(&cmd, "build/writer.exe", "output.tar", "writer.c");
+    cmd_append(&cmd, "build/writer.exe", "output_act.tar", "writer.c");
+    cmd_run(&cmd);
+    cmd_append(&cmd, "tar", "cvf", "output_exp.tar", "writer.c");
     cmd_run(&cmd);
 
     return 0;

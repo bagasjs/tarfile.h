@@ -21,16 +21,16 @@ int main(int argc, char *argv[])
         const char *inputfp = shiftargs(argc, argv, "Unreachable");
         printf("inserting %s\n", inputfp);
         if(!read_entire_file(inputfp, &file)) break;
-        tar_Result result = tarfile_writer_write_file(&writer, inputfp, file.count, (uint8_t*)file.items);
-        if(result != TARFILE_OK) {
-            fprintf(stderr, "operation at %s: error: %s\n", inputfp, tarfile_result_to_cstr(result));
+        tar_Result result = tar_writer_write_file(&writer, inputfp, file.count, (uint8_t*)file.items);
+        if(result != TAR_OK) {
+            fprintf(stderr, "operation at %s: error: %s\n", inputfp, tar_result_to_cstr(result));
             break;
         }
     }
-    tarfile_writer_end(&writer);
+    tar_writer_end(&writer);
     if(!write_entire_file(outputfp, writer.items, writer.count)) {
         fprintf(stderr, "Failed to write into output file file\n");
     }
-    TARFILE_FREE(writer.items);
-    TARFILE_FREE(file.items);
+    TAR_FREE(writer.items);
+    TAR_FREE(file.items);
 }
