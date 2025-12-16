@@ -47,7 +47,9 @@ typedef struct tar_PosixHeader {
 typedef struct tar_FileInfo {
     const char *filename;
     const uint8_t *data;
-    size_t      size;
+    size_t size;
+
+    const tar_PosixHeader *header;
 } tar_FileInfo;
 
 typedef struct tar_Reader {
@@ -66,7 +68,10 @@ tar_Result tarfile_read_from_memory(tar_Reader *reader, const uint8_t *data, siz
 bool tarfile_reader_next(tar_Reader *reader, tar_FileInfo *file_info);
 
 tar_Result tarfile_writer_append(tar_Writer *writer, const uint8_t *data, size_t count);
+tar_Result tarfile_writer_append_padded(tar_Writer *writer, const uint8_t *data, size_t count);
 tar_Result tarfile_writer_write_file(tar_Writer *writer, const char *filename, size_t filesize, const uint8_t *filedata);
+// DON'T FORGET TO DO THIS AFTER INSERTING YOUR STUFF
+tar_Result tarfile_writer_end(tar_Writer *writer); 
 
 #endif // TARFILE_H_
 
@@ -120,6 +125,7 @@ bool tarfile_reader_next(tar_Reader *reader, tar_FileInfo *file_info)
     file_info->filename = header->name;
     file_info->size     = size;
     file_info->data     = data;
+    file_info->header   = header;
     reader->iter = (const uint8_t *)data + padded_size;
     return true;
 }
@@ -138,6 +144,15 @@ static void *internal_memcpy(void *dst, size_t dst_size, const void *src, size_t
     size_t n_iter = dst_size < src_size ? dst_size : src_size;
     for(size_t i = 0; i < n_iter; ++i) {
         _dst[i] = _src[i];
+    }
+    return dst;
+}
+
+static void *internal_memset(void *dst, int value, size_t dst_size)
+{
+    uint8_t *_dst = (uint8_t*)dst;
+    for(size_t i = 0; i < dst_size; ++i) {
+        _dst[i] = (uint8_t)(value);
     }
     return dst;
 }
@@ -172,10 +187,10 @@ tar_Result tarfile_writer_append_padded(tar_Writer *writer, const uint8_t *items
         size_t new_capacity = writer->capacity;
         if(new_capacity == 0) new_capacity = 512;
         while(new_capacity < required_cap) new_capacity *= 2;
-        uint8_t *new_items = (uint8_t*)TARFILE_MALLOC(writer->capacity);
+        uint8_t *new_items = (uint8_t*)TARFILE_MALLOC(new_capacity);
         if(!new_items) return TARFILE_ALLOCATION_FAILURE;
         if(writer->items) {
-            internal_memcpy(new_items, writer->capacity, writer->items, writer->count);
+            internal_memcpy(new_items, new_capacity, writer->items, writer->count);
             TARFILE_FREE(writer->items);
         }
         writer->capacity = new_capacity;
@@ -183,22 +198,65 @@ tar_Result tarfile_writer_append_padded(tar_Writer *writer, const uint8_t *items
     }
 
     internal_memcpy(&writer->items[writer->count], writer->capacity - writer->count, items, count);
+    internal_memset(&writer->items[writer->count + count], 0, padded_count - count);
     writer->count += padded_count;
     return TARFILE_OK;
 }
 
+static void internal_octal_ascii_from_int(char *dst, size_t dst_size, uint32_t value)
+{
+    if (dst_size == 0) return;
+    internal_memset(dst, '0', dst_size);
+    dst[dst_size - 1] = '\0';
+    size_t i = dst_size - 1;
+    while (i > 0 && value > 0) {
+        --i;
+        dst[i] = '0' + (value & 7);
+        value >>= 3;
+    }
+}
+
+#include <time.h>
+#include <stdio.h>
 tar_Result tarfile_writer_write_file(tar_Writer *writer, const char *filename, size_t filesize, const uint8_t *filedata)
 {
     tar_PosixHeader header = {0};
     internal_memcpy(header.name, sizeof(header.name), filename, internal_cstrlen(filename));
+    internal_octal_ascii_from_int(header.size, sizeof(header.size), filesize);
+    internal_octal_ascii_from_int(header.mode, sizeof(header.mode), 0644);
+    internal_octal_ascii_from_int(header.uid, sizeof(header.uid), 0);
+    internal_octal_ascii_from_int(header.gid, sizeof(header.gid), 0);
+    internal_octal_ascii_from_int(header.mtime, 12, time(NULL));
+    header.typeflag = '0'; // TODO: this means all file we insert is just a regular file 
+    internal_memcpy(header.magic, sizeof(header.magic), "ustar", 5);
+    header.magic[5] = '\0';
+    header.version[0] = 0;
+    header.version[1] = 0;
+
+    uint32_t sum = 0;
+    uint8_t *p = (uint8_t*)&header;
+    for (size_t i = 0; i < 512; ++i)
+        sum += p[i];
+    internal_octal_ascii_from_int(header.chksum, sizeof(header.chksum), sum);
+    header.chksum[sizeof(header.chksum)-1] = 0;
+    printf("%u: %s\n", sum, header.chksum);
+
 #ifdef NDEBUG
     // TODO: complete the header first
-    tar_Result result = TARFILE_OK;
     return TARFILE_TODO;
 #endif
     tar_Result result = TARFILE_OK;
     if((result = tarfile_writer_append_padded(writer, (void*)&header, sizeof(header))) != TARFILE_OK) return result;
     if((result = tarfile_writer_append_padded(writer, filedata, filesize)) != TARFILE_OK) return result;
+    return result;
+}
+
+tar_Result tarfile_writer_end(tar_Writer *writer)
+{
+    tar_PosixHeader header = {0};
+    tar_Result result = TARFILE_OK;
+    if((result = tarfile_writer_append_padded(writer, (void*)&header, sizeof(header))) != TARFILE_OK) return result;
+    if((result = tarfile_writer_append_padded(writer, (void*)&header, sizeof(header))) != TARFILE_OK) return result;
     return result;
 }
 

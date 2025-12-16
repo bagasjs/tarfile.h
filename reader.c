@@ -1,5 +1,4 @@
 #include <stdio.h>
-#include <stdlib.h>
 #include <assert.h>
 #include <stdint.h>
 
@@ -25,5 +24,8 @@ int main(int argc, char *argv[])
     while(tarfile_reader_next(&reader, &file)) {
         printf("name: %s\n", file.filename);
         printf("size: %zu\n", file.size);
+        printf("magic: %.*s\n", (int)sizeof(file.header->magic), file.header->magic);
+        printf("version: %.*s\n", (int)sizeof(file.header->version), file.header->version);
+        printf("chksum: %.*s\n", (int)sizeof(file.header->chksum), file.header->chksum);
     }
 }

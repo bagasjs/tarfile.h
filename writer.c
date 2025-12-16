@@ -12,12 +12,14 @@
 int main(int argc, char *argv[])
 {
     shiftargs(argc, argv, "Unreachable");
-    const char *outputfp  = shiftargs(argc, argv, "Provide an input filepath");
+    const char *outputfp  = shiftargs(argc, argv, "Provide an output filepath");
     String_Builder file = {0};
     tar_Writer writer = {0};
+    printf("writing to %s\n", outputfp);
     while(argc > 0) {
         file.count = 0;
         const char *inputfp = shiftargs(argc, argv, "Unreachable");
+        printf("inserting %s\n", inputfp);
         if(!read_entire_file(inputfp, &file)) break;
         tar_Result result = tarfile_writer_write_file(&writer, inputfp, file.count, (uint8_t*)file.items);
         if(result != TARFILE_OK) {
@@ -25,7 +27,10 @@ int main(int argc, char *argv[])
             break;
         }
     }
-    write_entire_file(outputfp, writer.items, writer.count);
+    tarfile_writer_end(&writer);
+    if(!write_entire_file(outputfp, writer.items, writer.count)) {
+        fprintf(stderr, "Failed to write into output file file\n");
+    }
     TARFILE_FREE(writer.items);
     TARFILE_FREE(file.items);
 }
